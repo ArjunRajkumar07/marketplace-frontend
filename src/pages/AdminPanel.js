@@ -17,7 +17,6 @@ const C = {
 
 const AdminPanel = () => {
     const navigate = useNavigate();
-    const user = JSON.parse(localStorage.getItem('user'));
 
     const [activeTab, setActiveTab] = useState('overview');
     const [pendingSellers, setPendingSellers] = useState([]);
@@ -31,8 +30,21 @@ const AdminPanel = () => {
     const [pendingProducts, setPendingProducts] = useState([]);
     const [reports, setReports] = useState([]);
 
+    // Block back button
     useEffect(() => {
-        if (!user || user.role !== 'ADMIN') {
+        window.history.pushState(null, '', window.location.href);
+        window.onpopstate = () => {
+            window.history.pushState(null, '', window.location.href);
+        };
+        return () => {
+            window.onpopstate = null;
+        };
+    }, []);
+
+    // Auth check
+    useEffect(() => {
+        const storedUser = JSON.parse(localStorage.getItem('user'));
+        if (!storedUser || storedUser.role !== 'ADMIN') {
             navigate('/login');
             return;
         }

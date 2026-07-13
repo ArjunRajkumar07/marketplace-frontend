@@ -1,6 +1,6 @@
 import React, { useState } from 'react';
 import { useNavigate, Link } from 'react-router-dom';
-import { resendOtp, verifyOtp } from '../services/api';
+import { resendOtp, checkOtp } from '../services/api';
 import axios from 'axios';
 
 const C = {
@@ -29,7 +29,7 @@ const ForgotPassword = () => {
             await resendOtp({ email });
             setSuccess('OTP sent to your email!');
             setStep(2);
-        } catch (err) {
+        } catch {
             setError('Email not found. Please check and try again.');
         }
         setLoading(false);
@@ -39,15 +39,17 @@ const ForgotPassword = () => {
         e.preventDefault();
         setLoading(true);
         setError('');
+        setSuccess('');
         try {
-            const response = await verifyOtp({ email, otpCode: otp });
-            if (response.data.includes('successfully')) {
+            // Use checkOtp — verifies but does NOT consume the OTP
+            const response = await checkOtp({ email, otpCode: otp });
+            if (response.data.includes('verified')) {
                 setSuccess('OTP verified! Set your new password.');
                 setStep(3);
             } else {
                 setError(response.data);
             }
-        } catch (err) {
+        } catch {
             setError('Invalid OTP. Please try again.');
         }
         setLoading(false);
@@ -59,15 +61,25 @@ const ForgotPassword = () => {
         setError('');
         try {
             await axios.post('http://localhost:8080/api/auth/reset-password', {
-                email,
-                newPassword
+                email, newPassword
             });
             setSuccess('Password reset successfully! Redirecting to login...');
             setTimeout(() => navigate('/login'), 2000);
-        } catch (err) {
+        } catch {
             setError('Failed to reset password. Please try again.');
         }
         setLoading(false);
+    };
+
+    const handleResend = async () => {
+        try {
+            await resendOtp({ email });
+            setSuccess('New OTP sent!');
+            setError('');
+            setOtp('');
+        } catch {
+            setError('Failed to resend OTP.');
+        }
     };
 
     return (
@@ -146,7 +158,7 @@ const ForgotPassword = () => {
                                 <input style={styles.otpInput} type="text"
                                     placeholder="000000"
                                     value={otp}
-                                    onChange={e => setOtp(e.target.value)}
+                                    onChange={e => setOtp(e.target.value.replace(/\D/g, ''))}
                                     maxLength={6} required />
                             </div>
                             <button style={loading ? styles.btnDisabled : styles.btn}
@@ -155,8 +167,7 @@ const ForgotPassword = () => {
                             </button>
                             <p style={styles.resendText}>
                                 Didn't receive?{' '}
-                                <span style={styles.resendLink}
-                                    onClick={() => resendOtp({ email })}>
+                                <span style={styles.resendLink} onClick={handleResend}>
                                     Resend OTP
                                 </span>
                             </p>
@@ -171,11 +182,10 @@ const ForgotPassword = () => {
                                     <input
                                         style={styles.passwordInput}
                                         type={showPassword ? 'text' : 'password'}
-                                        placeholder="Enter new password (min 6 characters)"
+                                        placeholder="Min 6 characters"
                                         value={newPassword}
                                         onChange={e => setNewPassword(e.target.value)}
-                                        minLength={6} required
-                                    />
+                                        minLength={6} required />
                                     <button type="button" style={styles.eyeBtn}
                                         onClick={() => setShowPassword(!showPassword)}>
                                         {showPassword ? '🙈' : '👁️'}
@@ -266,9 +276,7 @@ const styles = {
         textAlign: 'center', letterSpacing: '8px',
         fontWeight: 'bold', boxSizing: 'border-box', outline: 'none'
     },
-    passwordWrapper: {
-        position: 'relative', display: 'flex', alignItems: 'center'
-    },
+    passwordWrapper: { position: 'relative', display: 'flex', alignItems: 'center' },
     passwordInput: {
         width: '100%', padding: '12px 46px 12px 16px',
         borderRadius: '10px', border: `1.5px solid ${C.border}`,
@@ -290,15 +298,9 @@ const styles = {
         fontSize: '16px', cursor: 'not-allowed', marginTop: '8px'
     },
     infoText: { fontSize: '14px', color: C.gray, marginBottom: '16px' },
-    resendText: {
-        textAlign: 'center', marginTop: '16px',
-        fontSize: '13px', color: C.gray
-    },
+    resendText: { textAlign: 'center', marginTop: '16px', fontSize: '13px', color: C.gray },
     resendLink: { color: C.orange, cursor: 'pointer', fontWeight: '600' },
-    linkText: {
-        textAlign: 'center', marginTop: '20px',
-        fontSize: '14px', color: C.gray
-    },
+    linkText: { textAlign: 'center', marginTop: '20px', fontSize: '14px', color: C.gray },
     link: { color: C.orange, fontWeight: 'bold', textDecoration: 'none' }
 };
 

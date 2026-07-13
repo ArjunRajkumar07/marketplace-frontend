@@ -1,39 +1,46 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { getAllProducts, searchProducts, addToCart, submitScamReport, getAllUsers } from '../services/api';
+import { getAllProducts, searchProducts, addToCart } from '../services/api';
 
 const C = {
-    orange: '#F97316', orangeDark: '#EA580C',
-    dark: '#1E293B', gray: '#64748B',
-    light: '#F8FAFC', white: '#FFFFFF',
-    border: '#E2E8F0', green: '#16A34A',
-    red: '#DC2626'
+    orange: '#F97316', dark: '#1E293B', gray: '#64748B',
+    light: '#F1F5F9', white: '#FFFFFF', border: '#E2E8F0',
+    green: '#16A34A', red: '#DC2626', navy: '#131921'
 };
+
+const categories = ['All', 'Electronics', 'Clothing', 'Books', 'Home & Kitchen', 'Sports'];
 
 const Home = () => {
     const navigate = useNavigate();
     const user = JSON.parse(localStorage.getItem('user'));
     const [products, setProducts] = useState([]);
+    const [filtered, setFiltered] = useState([]);
     const [loading, setLoading] = useState(true);
     const [searchKeyword, setSearchKeyword] = useState('');
+    const [activeCategory, setActiveCategory] = useState('All');
     const [message, setMessage] = useState('');
     const [messageType, setMessageType] = useState('success');
-
-    // Report modal state
-    const [showReportModal, setShowReportModal] = useState(false);
-    const [reportProduct, setReportProduct] = useState(null);
-    const [reportForm, setReportForm] = useState({ subject: '', description: '' });
-    const [reportLoading, setReportLoading] = useState(false);
+    const [openDotMenu, setOpenDotMenu] = useState(null);
+    const dotMenuRef = useRef(null);
 
     useEffect(() => { fetchProducts(); }, []);
 
+    useEffect(() => {
+        const handler = (e) => {
+            if (dotMenuRef.current && !dotMenuRef.current.contains(e.target)) {
+                setOpenDotMenu(null);
+            }
+        };
+        document.addEventListener('mousedown', handler);
+        return () => document.removeEventListener('mousedown', handler);
+    }, []);
+
     const fetchProducts = async () => {
         try {
-            const response = await getAllProducts();
-            setProducts(response.data);
-        } catch (err) {
-            console.error('Error fetching products');
-        }
+            const res = await getAllProducts();
+            setProducts(res.data);
+            setFiltered(res.data);
+        } catch (err) { console.error(err); }
         setLoading(false);
     };
 
@@ -41,58 +48,30 @@ const Home = () => {
         e.preventDefault();
         if (!searchKeyword.trim()) { fetchProducts(); return; }
         try {
-            const response = await searchProducts(searchKeyword);
-            setProducts(response.data);
-        } catch (err) { console.error('Error searching'); }
+            const res = await searchProducts(searchKeyword);
+            setFiltered(res.data);
+            setActiveCategory('All');
+        } catch (err) { console.error(err); }
     };
 
-    const showMessage = (msg, type = 'success') => {
-        setMessage(msg);
-        setMessageType(type);
+    const handleCategory = (cat) => {
+        setActiveCategory(cat);
+        if (cat === 'All') { setFiltered(products); return; }
+        setFiltered(products.filter(p => p.category?.name === cat));
+    };
+
+    const showMsg = (msg, type = 'success') => {
+        setMessage(msg); setMessageType(type);
         setTimeout(() => setMessage(''), 3000);
     };
 
-    const handleAddToCart = async (productId) => {
+    const handleAddToCart = async (e, productId) => {
+        e.stopPropagation();
         if (!user) { navigate('/login'); return; }
         try {
-            await addToCart({
-                buyerId: String(user.userId),
-                productId: String(productId),
-                quantity: '1'
-            });
-            showMessage('✅ Product added to cart!');
-        } catch (err) {
-            showMessage('❌ Failed to add to cart.', 'error');
-        }
-    };
-
-    const handleOpenReport = (product) => {
-        if (!user) { navigate('/login'); return; }
-        setReportProduct(product);
-        setReportForm({ subject: '', description: '' });
-        setShowReportModal(true);
-    };
-
-    const handleSubmitReport = async (e) => {
-        e.preventDefault();
-        if (!reportForm.subject.trim() || !reportForm.description.trim()) {
-            showMessage('❌ Please fill all fields.', 'error');
-            return;
-        }
-        setReportLoading(true);
-        try {
-            await submitScamReport({
-                buyerId: String(user.userId),
-                sellerId: String(reportProduct.seller?.userId),
-                subject: reportForm.subject,
-                description: reportForm.description
-            });
-            setShowReportModal(false);
-            showMessage('✅ Report submitted! Admin will review it.');
-        } catch (err) {
-            showMessage('❌ Failed to submit report.', 'error');
-        }
-        setReportLoading(false);
+            await addToCart({ buyerId: String(user.userId), productId: String(productId), quantity: '1' });
+            showMsg('✅ Added to cart!');
+        } catch { showMsg('❌ Failed to add to cart.', 'error'); }
     };
 
     const handleLogout = () => {
@@ -101,52 +80,68 @@ const Home = () => {
         navigate('/login');
     };
 
+    const getDiscount = (price) => {
+        const mrp = Math.round(price * 1.2);
+        return Math.round(((mrp - price) / mrp) * 100);
+    };
+
+    const maxDiscount = products.length > 0
+        ? Math.max(...products.map(p => getDiscount(p.price)))
+        : 20;
+
     return (
         <div style={styles.page}>
 
-            {/* NAVBAR */}
-            <nav style={styles.navbar}>
+            {/* TOP BAR */}
+            <nav style={styles.topBar}>
                 <h1 style={styles.logo}>🛒 ShopHub</h1>
                 <form onSubmit={handleSearch} style={styles.searchForm}>
                     <div style={styles.searchBox}>
-                        <span style={styles.searchIcon}>🔍</span>
-                        <input
-                            style={styles.searchInput}
-                            type="text"
-                            placeholder="Search for products..."
+                        <input style={styles.searchInput} type="text"
+                            placeholder="Search products, brands and more..."
                             value={searchKeyword}
-                            onChange={(e) => setSearchKeyword(e.target.value)}
-                        />
-                        <button style={styles.searchBtn} type="submit">Search</button>
+                            onChange={e => setSearchKeyword(e.target.value)} />
+                        <button style={styles.searchBtn} type="submit">🔍</button>
                     </div>
                 </form>
                 <div style={styles.navRight}>
                     <button style={styles.navBtn} onClick={() => navigate('/cart')}>
-                        🛒 Cart
+                        🛒 <span style={styles.navBtnLabel}>Cart</span>
                     </button>
                     <button style={styles.navBtn} onClick={() => navigate('/orders')}>
-                        📦 Orders
+                        📦 <span style={styles.navBtnLabel}>Orders</span>
                     </button>
-                    <div style={styles.userBadge}>
-                        👤 {user?.email?.split('@')[0]}
-                    </div>
-                    <button style={styles.logoutBtn} onClick={handleLogout}>
-                        Logout
-                    </button>
+                    {/* ── Show My Dashboard button if user is a SELLER ── */}
+                    {user?.role === 'SELLER' && (
+                        <button style={styles.dashboardBtn} onClick={() => navigate('/seller')}>
+                            🏪 My Dashboard
+                        </button>
+                    )}
+                    <div style={styles.userBadge}>👤 {user?.email?.split('@')[0]}</div>
+                    <button style={styles.logoutBtn} onClick={handleLogout}>Logout</button>
                 </div>
             </nav>
 
-            {/* HERO */}
+            {/* CATEGORY BAR */}
+            <div style={styles.catBar}>
+                {categories.map(cat => (
+                    <button key={cat}
+                        style={activeCategory === cat ? styles.catBtnActive : styles.catBtn}
+                        onClick={() => handleCategory(cat)}>
+                        {cat}
+                    </button>
+                ))}
+            </div>
+
+            {/* HERO BANNER */}
             <div style={styles.hero}>
-                <div style={styles.heroContent}>
-                    <h2 style={styles.heroTitle}>Welcome to ShopHub 🎉</h2>
-                    <p style={styles.heroSub}>
-                        Discover amazing products from top sellers across India
-                    </p>
+                <div style={styles.heroInner}>
+                    <h2 style={styles.heroTitle}>🎉 Mega Sale — Up to {maxDiscount}% Off!</h2>
+                    <p style={styles.heroSub}>Top products from verified sellers across India</p>
                     <div style={styles.heroBadges}>
-                        <span style={styles.badge}>🚚 Free Delivery</span>
-                        <span style={styles.badge}>🔒 Secure Payment</span>
-                        <span style={styles.badge}>↩️ Easy Returns</span>
+                        <span style={styles.heroBadge}>🚚 Free Delivery</span>
+                        <span style={styles.heroBadge}>🔒 Secure Payments</span>
+                        <span style={styles.heroBadge}>↩️ Easy Returns</span>
                     </div>
                 </div>
             </div>
@@ -158,145 +153,96 @@ const Home = () => {
                 </div>
             )}
 
-            {/* REPORT MODAL */}
-            {showReportModal && (
-                <div style={styles.modalOverlay} onClick={() => setShowReportModal(false)}>
-                    <div style={styles.modalBox} onClick={e => e.stopPropagation()}>
-                        <div style={styles.modalHeader}>
-                            <h3 style={styles.modalTitle}>🚨 Report Seller</h3>
-                            <button style={styles.modalClose}
-                                onClick={() => setShowReportModal(false)}>✕</button>
-                        </div>
-                        <div style={styles.modalSellerInfo}>
-                            <p style={styles.modalSellerLabel}>Reporting seller of:</p>
-                            <p style={styles.modalProductName}>{reportProduct?.name}</p>
-                            <p style={styles.modalSellerName}>
-                                🏪 {reportProduct?.seller?.name}
-                            </p>
-                        </div>
-                        <form onSubmit={handleSubmitReport}>
-                            <div style={styles.inputGroup}>
-                                <label style={styles.label}>Subject</label>
-                                <select style={styles.input}
-                                    value={reportForm.subject}
-                                    onChange={e => setReportForm({
-                                        ...reportForm, subject: e.target.value
-                                    })}>
-                                    <option value="">Select a reason</option>
-                                    <option value="Fake Product">Fake Product</option>
-                                    <option value="Wrong Item Delivered">Wrong Item Delivered</option>
-                                    <option value="Item Not Delivered">Item Not Delivered</option>
-                                    <option value="Scam / Fraud">Scam / Fraud</option>
-                                    <option value="Poor Quality">Poor Quality</option>
-                                    <option value="Other">Other</option>
-                                </select>
-                            </div>
-                            <div style={styles.inputGroup}>
-                                <label style={styles.label}>Description</label>
-                                <textarea style={styles.textarea}
-                                    placeholder="Describe the issue in detail..."
-                                    value={reportForm.description}
-                                    onChange={e => setReportForm({
-                                        ...reportForm, description: e.target.value
-                                    })}
-                                    rows={4} required />
-                            </div>
-                            <div style={styles.modalActions}>
-                                <button type="button" style={styles.cancelBtn}
-                                    onClick={() => setShowReportModal(false)}>
-                                    Cancel
-                                </button>
-                                <button type="submit"
-                                    style={reportLoading ? styles.reportBtnDisabled : styles.reportBtn}
-                                    disabled={reportLoading}>
-                                    {reportLoading ? '⏳ Submitting...' : '🚨 Submit Report'}
-                                </button>
-                            </div>
-                        </form>
-                    </div>
-                </div>
-            )}
-
-            {/* PRODUCTS */}
+            {/* PRODUCTS GRID */}
             <div style={styles.content}>
-                <div style={styles.sectionHeader}>
+                <div style={styles.sectionHead}>
                     <h2 style={styles.sectionTitle}>
-                        {searchKeyword ? `Results for "${searchKeyword}"` : '🔥 All Products'}
+                        {searchKeyword ? `Results for "${searchKeyword}"` : activeCategory === 'All' ? '🔥 All Products' : `📂 ${activeCategory}`}
                     </h2>
-                    <span style={styles.countBadge}>{products.length} products</span>
+                    <span style={styles.countPill}>{filtered.length} products</span>
                 </div>
 
                 {loading ? (
-                    <div style={styles.centerBox}>
-                        <p style={styles.loadingText}>⏳ Loading products...</p>
-                    </div>
-                ) : products.length === 0 ? (
-                    <div style={styles.centerBox}>
-                        <p style={{ fontSize: '48px' }}>🔍</p>
-                        <p style={styles.emptyText}>No products found</p>
-                        <button style={styles.clearBtn} onClick={() => {
-                            setSearchKeyword('');
-                            fetchProducts();
-                        }}>Clear Search</button>
+                    <div style={styles.center}><p>⏳ Loading products...</p></div>
+                ) : filtered.length === 0 ? (
+                    <div style={styles.center}>
+                        <p style={{ fontSize: 48 }}>🔍</p>
+                        <p>No products found</p>
+                        <button style={styles.btnOrange} onClick={() => { setSearchKeyword(''); setActiveCategory('All'); fetchProducts(); }}>
+                            Clear Search
+                        </button>
                     </div>
                 ) : (
                     <div style={styles.grid}>
-                        {products.map(product => (
-                            <div key={product.productId} style={styles.card}>
-                                <div style={styles.imgWrapper}>
-                                    <img
-                                        src={product.imageUrl ||
-                                            'https://via.placeholder.com/300x200'}
-                                        alt={product.name}
-                                        style={styles.img}
-                                    />
-                                    {product.category?.name && (
-                                        <div style={styles.catBadge}>
-                                            {product.category.name}
+                        {filtered.map(product => {
+                            const mrp = Math.round(product.price * 1.2);
+                            const discount = getDiscount(product.price);
+                            return (
+                                <div key={product.productId} style={styles.card}
+                                    onClick={() => navigate(`/product/${product.productId}`)}
+                                    onMouseEnter={e => e.currentTarget.style.boxShadow = '0 8px 24px rgba(0,0,0,0.12)'}
+                                    onMouseLeave={e => e.currentTarget.style.boxShadow = '0 2px 8px rgba(0,0,0,0.07)'}>
+                                    <div style={styles.imgWrap}>
+                                        <img src={product.imageUrl || 'https://via.placeholder.com/300x200'}
+                                            alt={product.name} style={styles.img} />
+                                        {product.category?.name && (
+                                            <span style={styles.catTag}>{product.category.name}</span>
+                                        )}
+                                        <div style={styles.dotMenuWrap}
+                                            ref={openDotMenu === product.productId ? dotMenuRef : null}
+                                            onClick={e => e.stopPropagation()}>
+                                            <button style={styles.dotBtn}
+                                                onClick={() => setOpenDotMenu(
+                                                    openDotMenu === product.productId ? null : product.productId
+                                                )}>⋮</button>
+                                            {openDotMenu === product.productId && (
+                                                <div style={styles.dotDropdown}>
+                                                    <button style={styles.dotOption}
+                                                        onClick={() => { setOpenDotMenu(null); navigate(`/product/${product.productId}`); }}>
+                                                        🚨 Report Seller
+                                                    </button>
+                                                    <button style={styles.dotOption}
+                                                        onClick={() => { showMsg('🔗 Link copied!'); setOpenDotMenu(null); }}>
+                                                        🔗 Share Product
+                                                    </button>
+                                                </div>
+                                            )}
                                         </div>
-                                    )}
-                                </div>
-                                <div style={styles.cardBody}>
-                                    <h3 style={styles.productName}>{product.name}</h3>
-                                    <p style={styles.sellerTag}>
-                                        🏪 {product.seller?.name || 'Unknown Seller'}
-                                    </p>
-                                    <p style={styles.productDesc}>
-                                        {product.description?.substring(0, 65)}...
-                                    </p>
-                                    <div style={styles.cardFooter}>
-                                        <div>
-                                            <p style={styles.price}>₹{product.price}</p>
-                                            <p style={styles.stockText}>
-                                                {product.stockQuantity > 0
-                                                    ? `✅ In Stock`
-                                                    : '❌ Out of Stock'}
-                                            </p>
+                                    </div>
+                                    <div style={styles.cardBody}>
+                                        <p style={styles.sellerTag}>🏪 {product.seller?.name || 'Unknown Seller'}</p>
+                                        <h3 style={styles.productName}>{product.name}</h3>
+                                        <p style={styles.productDesc}>{product.description?.substring(0, 70)}...</p>
+                                        <div style={styles.stars}>⭐⭐⭐⭐☆ <span style={styles.ratingCount}>(128)</span></div>
+                                        <div style={styles.priceRow}>
+                                            <span style={styles.price}>₹{product.price}</span>
+                                            <span style={styles.mrp}>₹{mrp}</span>
+                                            <span style={styles.discount}>{discount}% off</span>
                                         </div>
+                                        <p style={styles.freeDelivery}>🚚 Free delivery</p>
+                                        <p style={styles.stockText}>
+                                            {product.stockQuantity > 0
+                                                ? `✅ In Stock (${product.stockQuantity} left)`
+                                                : '❌ Out of Stock'}
+                                        </p>
                                         <button
-                                            style={product.stockQuantity > 0
-                                                ? styles.addBtn : styles.addBtnDisabled}
-                                            onClick={() => handleAddToCart(product.productId)}
+                                            style={product.stockQuantity > 0 ? styles.addBtn : styles.addBtnOff}
+                                            onClick={(e) => handleAddToCart(e, product.productId)}
                                             disabled={product.stockQuantity === 0}>
-                                            Add to Cart
+                                            {product.stockQuantity > 0 ? '🛒 Add to Cart' : 'Out of Stock'}
                                         </button>
                                     </div>
-                                    {/* REPORT BUTTON */}
-                                    <button style={styles.reportSellerBtn}
-                                        onClick={() => handleOpenReport(product)}>
-                                        🚨 Report Seller
-                                    </button>
                                 </div>
-                            </div>
-                        ))}
+                            );
+                        })}
                     </div>
                 )}
             </div>
 
             {/* FOOTER */}
             <footer style={styles.footer}>
-                <p style={styles.footerText}>
-                    © 2025 ShopHub — Multi-Vendor Marketplace Platform
+                <p style={{ color: '#94A3B8', fontSize: 13, margin: 0 }}>
+                    © 2025 ShopHub — Multi-Vendor Marketplace
                 </p>
             </footer>
         </div>
@@ -305,60 +251,76 @@ const Home = () => {
 
 const styles = {
     page: { minHeight: '100vh', backgroundColor: C.light, fontFamily: 'Segoe UI, sans-serif' },
-    navbar: {
-        backgroundColor: C.dark, padding: '0 32px', height: '64px',
+    topBar: {
+        backgroundColor: C.navy, padding: '0 24px', height: '64px',
         display: 'flex', alignItems: 'center', justifyContent: 'space-between',
-        boxShadow: '0 2px 16px rgba(0,0,0,0.2)', position: 'sticky', top: 0, zIndex: 100
+        gap: '16px', position: 'sticky', top: 0, zIndex: 100,
+        boxShadow: '0 2px 12px rgba(0,0,0,0.3)'
     },
-    logo: { fontSize: '22px', fontWeight: 'bold', color: C.orange, margin: 0 },
-    searchForm: { flex: 1, maxWidth: '500px', margin: '0 24px' },
-    searchBox: {
-        display: 'flex', alignItems: 'center',
-        backgroundColor: 'rgba(255,255,255,0.1)',
-        borderRadius: '10px', border: '1px solid rgba(255,255,255,0.2)',
-        overflow: 'hidden'
-    },
-    searchIcon: { padding: '0 12px', fontSize: '14px' },
+    logo: { fontSize: '22px', fontWeight: 'bold', color: C.orange, margin: 0, whiteSpace: 'nowrap' },
+    searchForm: { flex: 1, maxWidth: '560px' },
+    searchBox: { display: 'flex', borderRadius: '8px', overflow: 'hidden', border: '2px solid #F97316' },
     searchInput: {
-        flex: 1, padding: '10px 0', border: 'none',
-        backgroundColor: 'transparent', fontSize: '14px',
-        outline: 'none', color: 'white'
+        flex: 1, padding: '10px 16px', border: 'none',
+        fontSize: '14px', outline: 'none', backgroundColor: 'white'
     },
     searchBtn: {
         padding: '10px 20px', backgroundColor: C.orange,
-        color: 'white', border: 'none', cursor: 'pointer',
-        fontSize: '14px', fontWeight: 'bold'
+        color: 'white', border: 'none', cursor: 'pointer', fontSize: '16px'
     },
     navRight: { display: 'flex', alignItems: 'center', gap: '8px' },
     navBtn: {
-        padding: '8px 14px', backgroundColor: 'rgba(255,255,255,0.1)',
+        display: 'flex', flexDirection: 'column', alignItems: 'center',
+        padding: '6px 12px', backgroundColor: 'transparent',
         border: '1px solid rgba(255,255,255,0.2)', borderRadius: '8px',
-        cursor: 'pointer', fontSize: '13px', fontWeight: '600', color: 'white'
+        cursor: 'pointer', color: 'white', fontSize: '13px', gap: '2px'
+    },
+    navBtnLabel: { fontSize: '11px', color: '#94A3B8' },
+    // ── NEW ──
+    dashboardBtn: {
+        padding: '7px 13px', backgroundColor: 'rgba(249,115,22,0.2)',
+        color: C.orange, border: '1px solid rgba(249,115,22,0.4)',
+        borderRadius: '8px', cursor: 'pointer', fontSize: '13px',
+        fontWeight: '700', whiteSpace: 'nowrap'
     },
     userBadge: {
-        padding: '8px 14px', backgroundColor: 'rgba(249,115,22,0.2)',
-        borderRadius: '8px', fontSize: '13px',
-        fontWeight: '600', color: C.orange,
-        border: '1px solid rgba(249,115,22,0.3)'
+        padding: '7px 12px', backgroundColor: 'rgba(249,115,22,0.15)',
+        borderRadius: '8px', fontSize: '13px', fontWeight: '600',
+        color: C.orange, border: '1px solid rgba(249,115,22,0.3)', whiteSpace: 'nowrap'
     },
     logoutBtn: {
-        padding: '8px 14px', backgroundColor: 'rgba(220,38,38,0.15)',
+        padding: '7px 12px', backgroundColor: 'rgba(220,38,38,0.15)',
         color: '#FCA5A5', border: '1px solid rgba(220,38,38,0.3)',
-        borderRadius: '8px', cursor: 'pointer', fontSize: '13px', fontWeight: '600'
+        borderRadius: '8px', cursor: 'pointer', fontSize: '13px'
+    },
+    catBar: {
+        backgroundColor: '#1E293B', padding: '0 24px',
+        display: 'flex', gap: '4px', overflowX: 'auto',
+        borderBottom: '1px solid #334155'
+    },
+    catBtn: {
+        padding: '12px 18px', backgroundColor: 'transparent',
+        border: 'none', color: '#94A3B8', cursor: 'pointer',
+        fontSize: '13px', fontWeight: '600', whiteSpace: 'nowrap'
+    },
+    catBtnActive: {
+        padding: '12px 18px', backgroundColor: 'transparent',
+        border: 'none', color: C.orange, cursor: 'pointer',
+        fontSize: '13px', fontWeight: '700', whiteSpace: 'nowrap',
+        borderBottom: `3px solid ${C.orange}`
     },
     hero: {
-        background: `linear-gradient(135deg, ${C.dark} 0%, #334155 100%)`,
-        padding: '48px 32px', borderBottom: `3px solid ${C.orange}`
+        background: 'linear-gradient(135deg, #1E293B 0%, #0F172A 100%)',
+        padding: '40px 24px', borderBottom: `3px solid ${C.orange}`
     },
-    heroContent: { maxWidth: '600px', margin: '0 auto', textAlign: 'center' },
-    heroTitle: { fontSize: '32px', fontWeight: 'bold', color: 'white', marginBottom: '12px' },
-    heroSub: { fontSize: '16px', color: '#94A3B8', marginBottom: '24px' },
+    heroInner: { maxWidth: '640px', margin: '0 auto', textAlign: 'center' },
+    heroTitle: { fontSize: '30px', fontWeight: 'bold', color: 'white', marginBottom: '10px' },
+    heroSub: { fontSize: '15px', color: '#94A3B8', marginBottom: '20px' },
     heroBadges: { display: 'flex', justifyContent: 'center', gap: '12px', flexWrap: 'wrap' },
-    badge: {
+    heroBadge: {
         backgroundColor: 'rgba(249,115,22,0.15)', color: C.orange,
-        padding: '6px 16px', borderRadius: '20px',
-        fontSize: '13px', fontWeight: '600',
-        border: '1px solid rgba(249,115,22,0.3)'
+        padding: '6px 16px', borderRadius: '20px', fontSize: '13px',
+        fontWeight: '600', border: '1px solid rgba(249,115,22,0.3)'
     },
     toast: {
         position: 'fixed', top: '80px', right: '24px',
@@ -374,145 +336,84 @@ const styles = {
         boxShadow: '0 4px 20px rgba(0,0,0,0.2)',
         zIndex: 1000, fontSize: '14px', fontWeight: '600'
     },
-    // Report Modal
-    modalOverlay: {
-        position: 'fixed', inset: 0, backgroundColor: 'rgba(0,0,0,0.6)',
-        display: 'flex', alignItems: 'center', justifyContent: 'center',
-        zIndex: 2000
-    },
-    modalBox: {
-        backgroundColor: C.white, borderRadius: '20px',
-        padding: '28px', width: '480px', maxWidth: '95vw',
-        boxShadow: '0 20px 60px rgba(0,0,0,0.3)'
-    },
-    modalHeader: {
-        display: 'flex', justifyContent: 'space-between',
-        alignItems: 'center', marginBottom: '16px'
-    },
-    modalTitle: { fontSize: '18px', fontWeight: 'bold', color: C.dark, margin: 0 },
-    modalClose: {
-        background: 'none', border: 'none', fontSize: '20px',
-        cursor: 'pointer', color: C.gray, padding: '4px 8px'
-    },
-    modalSellerInfo: {
-        backgroundColor: '#FEF2F2', borderRadius: '10px',
-        padding: '12px 16px', marginBottom: '16px',
-        border: '1px solid #FECACA'
-    },
-    modalSellerLabel: { fontSize: '12px', color: C.gray, margin: '0 0 4px' },
-    modalProductName: { fontSize: '14px', fontWeight: 'bold', color: C.dark, margin: '0 0 4px' },
-    modalSellerName: { fontSize: '13px', color: C.orange, margin: 0 },
-    inputGroup: { marginBottom: '16px' },
-    label: {
-        display: 'block', fontSize: '13px',
-        fontWeight: '600', color: '#374151', marginBottom: '6px'
-    },
-    input: {
-        width: '100%', padding: '11px 14px', borderRadius: '10px',
-        border: `1.5px solid ${C.border}`, fontSize: '14px',
-        boxSizing: 'border-box', outline: 'none'
-    },
-    textarea: {
-        width: '100%', padding: '11px 14px', borderRadius: '10px',
-        border: `1.5px solid ${C.border}`, fontSize: '14px',
-        boxSizing: 'border-box', outline: 'none',
-        fontFamily: 'Segoe UI, sans-serif', resize: 'vertical'
-    },
-    modalActions: { display: 'flex', gap: '12px', justifyContent: 'flex-end' },
-    cancelBtn: {
-        padding: '10px 20px', backgroundColor: C.light,
-        color: C.gray, border: `1px solid ${C.border}`,
-        borderRadius: '10px', cursor: 'pointer', fontSize: '14px'
-    },
-    reportBtn: {
-        padding: '10px 20px', backgroundColor: C.red,
-        color: 'white', border: 'none',
-        borderRadius: '10px', cursor: 'pointer',
-        fontSize: '14px', fontWeight: 'bold'
-    },
-    reportBtnDisabled: {
-        padding: '10px 20px', backgroundColor: '#94A3B8',
-        color: 'white', border: 'none',
-        borderRadius: '10px', cursor: 'not-allowed', fontSize: '14px'
-    },
-    content: { padding: '32px', maxWidth: '1400px', margin: '0 auto' },
-    sectionHeader: {
-        display: 'flex', alignItems: 'center',
-        justifyContent: 'space-between', marginBottom: '24px'
-    },
-    sectionTitle: { fontSize: '22px', fontWeight: 'bold', color: C.dark },
-    countBadge: {
+    content: { padding: '28px 24px', maxWidth: '1400px', margin: '0 auto' },
+    sectionHead: { display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: '20px' },
+    sectionTitle: { fontSize: '20px', fontWeight: 'bold', color: C.dark },
+    countPill: {
         backgroundColor: 'rgba(249,115,22,0.1)', color: C.orange,
-        padding: '4px 14px', borderRadius: '20px',
-        fontSize: '13px', fontWeight: '600',
-        border: '1px solid rgba(249,115,22,0.2)'
+        padding: '4px 14px', borderRadius: '20px', fontSize: '13px',
+        fontWeight: '600', border: '1px solid rgba(249,115,22,0.2)'
     },
-    centerBox: { textAlign: 'center', padding: '80px', color: C.gray },
-    loadingText: { fontSize: '18px' },
-    emptyText: { fontSize: '18px', marginBottom: '16px' },
-    clearBtn: {
+    center: { textAlign: 'center', padding: '80px', color: C.gray, fontSize: '16px' },
+    btnOrange: {
         padding: '10px 24px', backgroundColor: C.orange,
         color: 'white', border: 'none', borderRadius: '8px',
         cursor: 'pointer', fontSize: '14px', fontWeight: 'bold'
     },
     grid: {
         display: 'grid',
-        gridTemplateColumns: 'repeat(auto-fill, minmax(240px, 1fr))',
-        gap: '24px'
+        gridTemplateColumns: 'repeat(auto-fill, minmax(220px, 1fr))',
+        gap: '20px'
     },
     card: {
-        backgroundColor: C.white, borderRadius: '16px',
-        overflow: 'hidden', boxShadow: '0 2px 12px rgba(0,0,0,0.06)',
-        transition: 'transform 0.2s, box-shadow 0.2s'
+        backgroundColor: C.white, borderRadius: '12px',
+        overflow: 'hidden', boxShadow: '0 2px 8px rgba(0,0,0,0.07)',
+        border: `1px solid ${C.border}`,
+        transition: 'box-shadow 0.2s', cursor: 'pointer'
     },
-    imgWrapper: { position: 'relative' },
-    img: { width: '100%', height: '200px', objectFit: 'cover' },
-    catBadge: {
-        position: 'absolute', top: '10px', left: '10px',
+    imgWrap: { position: 'relative' },
+    img: { width: '100%', height: '190px', objectFit: 'cover' },
+    catTag: {
+        position: 'absolute', top: '8px', left: '8px',
         backgroundColor: C.orange, color: 'white',
-        padding: '4px 10px', borderRadius: '20px',
-        fontSize: '11px', fontWeight: '700', textTransform: 'uppercase'
+        padding: '3px 10px', borderRadius: '20px',
+        fontSize: '10px', fontWeight: '700', textTransform: 'uppercase'
     },
-    cardBody: { padding: '16px' },
-    productName: {
-        fontSize: '15px', fontWeight: 'bold',
-        color: C.dark, marginBottom: '4px'
+    dotMenuWrap: { position: 'absolute', top: '8px', right: '8px' },
+    dotBtn: {
+        width: '28px', height: '28px', borderRadius: '50%',
+        backgroundColor: 'rgba(0,0,0,0.5)', color: 'white',
+        border: 'none', cursor: 'pointer', fontSize: '16px',
+        display: 'flex', alignItems: 'center', justifyContent: 'center',
+        fontWeight: 'bold', lineHeight: 1
     },
-    sellerTag: {
-        fontSize: '12px', color: C.orange,
-        marginBottom: '6px', fontWeight: '600'
+    dotDropdown: {
+        position: 'absolute', top: '34px', right: 0,
+        backgroundColor: C.white, borderRadius: '10px',
+        boxShadow: '0 8px 24px rgba(0,0,0,0.15)',
+        border: `1px solid ${C.border}`, minWidth: '160px', zIndex: 500
     },
-    productDesc: {
-        fontSize: '12px', color: '#94A3B8',
-        marginBottom: '14px', lineHeight: 1.5
+    dotOption: {
+        display: 'block', width: '100%', padding: '12px 16px',
+        backgroundColor: 'transparent', border: 'none',
+        textAlign: 'left', cursor: 'pointer', fontSize: '13px',
+        fontWeight: '600', color: C.dark
     },
-    cardFooter: {
-        display: 'flex', justifyContent: 'space-between', alignItems: 'flex-end',
-        marginBottom: '10px'
-    },
-    price: { fontSize: '20px', fontWeight: 'bold', color: C.dark, margin: 0 },
-    stockText: { fontSize: '11px', color: C.gray, margin: '4px 0 0' },
+    cardBody: { padding: '14px' },
+    sellerTag: { fontSize: '11px', color: C.orange, fontWeight: '600', margin: '0 0 4px' },
+    productName: { fontSize: '14px', fontWeight: 'bold', color: C.dark, margin: '0 0 6px' },
+    productDesc: { fontSize: '12px', color: '#94A3B8', margin: '0 0 8px', lineHeight: 1.5 },
+    stars: { fontSize: '12px', color: '#F59E0B', marginBottom: '8px' },
+    ratingCount: { color: '#64748B', fontSize: '11px' },
+    priceRow: { display: 'flex', alignItems: 'baseline', gap: '8px', marginBottom: '4px' },
+    price: { fontSize: '20px', fontWeight: 'bold', color: C.dark },
+    mrp: { fontSize: '13px', color: '#94A3B8', textDecoration: 'line-through' },
+    discount: { fontSize: '12px', fontWeight: '700', color: C.green },
+    freeDelivery: { fontSize: '11px', color: C.green, margin: '2px 0 4px', fontWeight: '600' },
+    stockText: { fontSize: '11px', color: C.gray, margin: '0 0 10px' },
     addBtn: {
-        padding: '8px 16px', backgroundColor: C.orange,
+        width: '100%', padding: '9px', backgroundColor: C.orange,
         color: 'white', border: 'none', borderRadius: '8px',
         cursor: 'pointer', fontSize: '13px', fontWeight: 'bold'
     },
-    addBtnDisabled: {
-        padding: '8px 16px', backgroundColor: '#E2E8F0',
+    addBtnOff: {
+        width: '100%', padding: '9px', backgroundColor: '#E2E8F0',
         color: '#94A3B8', border: 'none', borderRadius: '8px',
         cursor: 'not-allowed', fontSize: '13px'
     },
-    reportSellerBtn: {
-        width: '100%', padding: '7px', backgroundColor: '#FEF2F2',
-        color: C.red, border: `1px solid #FECACA`,
-        borderRadius: '8px', cursor: 'pointer',
-        fontSize: '12px', fontWeight: '600', marginTop: '4px'
-    },
     footer: {
-        backgroundColor: C.dark, padding: '24px',
-        textAlign: 'center', marginTop: '48px'
-    },
-    footerText: { color: '#475569', fontSize: '13px', margin: 0 }
+        backgroundColor: C.navy, padding: '24px', textAlign: 'center', marginTop: '48px'
+    }
 };
 
 export default Home;
